@@ -5,6 +5,8 @@
   const MapData = window.GedverMapData;
   const STORAGE_KEY = "gedver.locations.v1";
   const LANGUAGE_KEY = "gedver.language.v1";
+  const COLOR_MODE_KEY = "gedver.colorMode.v1";
+  const COLOR_MODES = ["single", "time", "lineageX", "lineageDepth"];
   const DUTCH = {
     "Language": "Taal",
     "Open GEDCOM": "GEDCOM openen",
@@ -94,6 +96,7 @@
     "Burial": "Begrafenis",
     "Cremation": "Crematie",
     "Residence": "Woonplaats",
+    "Move": "Verhuizing",
     "Divorce": "Scheiding",
     "Engagement": "Verloving",
     "Confirmation": "Belijdenis",
@@ -121,6 +124,13 @@
   function loadLanguage() {
     try { return localStorage.getItem(LANGUAGE_KEY) === "nl" ? "nl" : "en"; }
     catch { return "en"; }
+  }
+
+  function loadColorMode() {
+    try {
+      const mode = localStorage.getItem(COLOR_MODE_KEY);
+      return COLOR_MODES.includes(mode) ? mode : "single";
+    } catch { return "single"; }
   }
 
   function t(message, values = {}) {
@@ -174,7 +184,7 @@
       marriage: true,
       death: true,
     },
-    colorMode: "single",
+    colorMode: loadColorMode(),
     singleColor: "#d7263d",
     locations: loadStoredLocations(),
     groups: [],
@@ -259,9 +269,11 @@
     el.filterDeath.addEventListener("change", updateFilters);
     el.filterOther.addEventListener("change", () => recalculate(false));
     document.querySelectorAll("input[name='colorMode']").forEach((input) => {
+      input.checked = input.value === state.colorMode;
       input.addEventListener("change", () => {
         if (input.checked) {
           state.colorMode = input.value;
+          try { localStorage.setItem(COLOR_MODE_KEY, state.colorMode); } catch { /* Session setting still works. */ }
           renderColorLegend();
           renderMap();
         }

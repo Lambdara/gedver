@@ -33,6 +33,7 @@
     burial: "Burial",
     cremation: "Cremation",
     residence: "Residence",
+    move: "Move",
     divorce: "Divorce",
     engagement: "Engagement",
     confirmation: "Confirmation",
@@ -54,6 +55,7 @@
     beroep: "occupation", begrafenis: "burial", crematie: "cremation", cremation: "cremation",
     ondertrouw: "marriageBanns", "marriage banns": "marriageBanns", uitstrooien: "scattering",
     "scattering of ashes": "scattering", handlichting: "emancipation", emancipation: "emancipation",
+    move: "move", verhuizing: "move",
     funeral: "funeral", uitvaart: "funeral", verloving: "engagement", scheiding: "divorce",
   };
 

@@ -11,7 +11,7 @@ class Element {
     this.style = {};
     this.value = '';
     this.checked = true;
-    this.classList = { add() {}, toggle() {} };
+    this.classList = { add() {}, remove() {}, toggle() {} };
   }
   set innerHTML(value) { this.children = []; this.html = value; }
   get innerHTML() { return this.html; }
@@ -27,6 +27,12 @@ const node = (id) => {
   if (!nodes.has(id)) nodes.set(id, new Element());
   return nodes.get(id);
 };
+const colorInputs = ['single', 'time', 'lineageX', 'lineageDepth'].map((value) => {
+  const input = new Element();
+  input.value = value;
+  input.checked = value === 'single';
+  return input;
+});
 const stored = { 'gedver.locations.v1': JSON.stringify({ Tolbert: { lat: 53.16, lng: 6.36 }, Amsterdam: { lat: 52.37, lng: 4.9 } }) };
 // Include static translation targets from the real template.
 const staticNodes = [...fs.readFileSync(require.resolve('../src/index.template.html'), 'utf8')
@@ -37,7 +43,7 @@ const staticNodes = [...fs.readFileSync(require.resolve('../src/index.template.h
     return element;
   });
 const context = {
-  document: { documentElement: {}, getElementById: node, createElement: () => new Element(), createElementNS: () => new Element(), querySelectorAll: (selector) => selector.startsWith("[data-i18n") ? staticNodes.filter((element) => element.getAttribute(selector.slice(1, -1))) : [] },
+  document: { documentElement: {}, getElementById: node, createElement: () => new Element(), createElementNS: () => new Element(), querySelectorAll: (selector) => selector.startsWith("[data-i18n") ? staticNodes.filter((element) => element.getAttribute(selector.slice(1, -1))) : selector === "input[name='colorMode']" ? colorInputs : [] },
   localStorage: { getItem: (key) => stored[key], setItem: (key, value) => { stored[key] = value; } },
   FileReader: class { readAsText(file) { this.result = file.text; this.onload(); } },
   Option: class extends Element { constructor(text, value) { super(); this.textContent = text; this.value = value; } },
@@ -147,6 +153,8 @@ node('gedcomFile').files = [{ name: 'relationships.ged', text: `0 @I1@ INDI
 2 TYPE Crematie
 1 EVEN
 2 TYPE Custom description
+1 EVEN
+2 TYPE move
 0 @I2@ INDI
 1 NAME Second /Person/
 1 BIRT
@@ -172,6 +180,7 @@ assert.ok(firstPersonFacts().some((fact) => fact.textContent === 'Marriage banns
 assert.ok(firstPersonFacts().some((fact) => fact.textContent === 'Emancipation'));
 assert.ok(firstPersonFacts().some((fact) => fact.textContent === 'Cremation'));
 assert.ok(firstPersonFacts().some((fact) => fact.textContent === 'Custom description'));
+assert.ok(firstPersonFacts().some((fact) => fact.textContent === 'Move'));
 assert.ok(firstPersonFacts().every((fact) => !/No date|Place unknown|●/.test(fact.textContent)));
 assert.equal(firstPersonFacts()[0].textContent, 'Occupation · 13-01-1890 to 29-04-1898 · Amsterdam · bakker · Een opmerking');
 assert.equal(firstPersonFacts()[0].title, 'FROM BEF 13 JAN 1890 TO AFT 29 APR 1898');
@@ -186,6 +195,7 @@ assert.match(node('selectedPlaceMeta').textContent, /feiten$/);
 assert.match(node('eventBreakdown').textContent, /Geboorten/);
 assert.equal(firstPersonFacts()[0].textContent, 'Beroep · 13-01-1890 tot 29-04-1898 · Amsterdam · bakker · Een opmerking');
 assert.ok(firstPersonFacts().some((fact) => fact.textContent === 'Partnerschap · Second PERSON'));
+assert.ok(firstPersonFacts().some((fact) => fact.textContent === 'Verhuizing'));
 assert.ok(firstPersonFacts().some((fact) => fact.textContent === 'Scheiding · 1950 · Amsterdam · Second PERSON'));
 node('languageSelect').value = 'en';
 node('languageSelect').dispatch('change');
@@ -229,3 +239,25 @@ assert.equal(generationRow(0).children[2].textContent, 'Birth · between 1800 an
 assert.equal(generationRow(0).children[3].textContent, 'Residence · 1820 to 1830 · Amsterdam');
 assert.equal(generationRow(6).children[1].textContent, 'Relation to proband: paternal great-great-great-great-grandfather');
 console.log('ok - compact Dutch ancestry and uncertain dates versus periods in both languages');
+
+// Restored radio controls and the rendered color mode must agree after reload.
+for (const [mode, title] of [['time', 'Event time'], ['lineageX', 'Lineage position'], ['lineageDepth', 'Generation depth']]) {
+  const input = colorInputs.find((input) => input.value === mode);
+  colorInputs.forEach((radio) => { radio.checked = radio === input; });
+  input.dispatch('change');
+  assert.equal(stored['gedver.colorMode.v1'], mode);
+  // Simulate the browser restoring a conflicting radio selection.
+  colorInputs.forEach((radio) => { radio.checked = radio.value === 'single'; });
+  vm.runInNewContext(fs.readFileSync(require.resolve('../src/app.js'), 'utf8'), context);
+  assert.equal(colorInputs.find((radio) => radio.checked).value, mode);
+  assert.equal(colorInputs.filter((radio) => radio.checked).length, 1);
+  assert.equal(node('colorLegendTitle').textContent, title);
+  node('gedcomFile').dispatch('change');
+  assert.equal(node('colorLegendTitle').textContent, title);
+}
+for (const saved of [undefined, 'invalid']) {
+  stored['gedver.colorMode.v1'] = saved;
+  vm.runInNewContext(fs.readFileSync(require.resolve('../src/app.js'), 'utf8'), context);
+  assert.equal(colorInputs.find((radio) => radio.checked).value, 'single');
+}
+console.log('ok - persisted color modes, matching selection and legend, and safe defaults');
