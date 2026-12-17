@@ -829,10 +829,10 @@
 
     for (const region of detailRegions) {
       const level = detailLevelForRegion(region);
-      const detailLand = pathForPolygons(level.countries, width, height, bounds, { split: false, close: true });
-      const detailWater = pathForPolygons(level.water, width, height, bounds, { split: false, close: true });
-      const detailBorders = pathForPolygons(level.countries, width, height, bounds, { split: true, close: false });
-      const provinceBorders = pathForPolygons(level.provinces, width, height, bounds, { split: true, close: false });
+      const detailLand = pathForPolygons(level.countries, width, height, bounds, { close: true });
+      const detailWater = pathForPolygons(level.water, width, height, bounds, { close: true });
+      const detailBorders = pathForPolygons(level.countries, width, height, bounds, { close: false });
+      const provinceBorders = pathForPolygons(level.provinces, width, height, bounds, { close: false });
       if (detailLand) parts.push(`<path class="map-detail-land" d="${detailLand}"></path>`);
       if (detailWater) parts.push(`<path class="map-detail-water" d="${detailWater}"></path>`);
       if (detailBorders) {
@@ -846,18 +846,15 @@
 
   function pathForPolygons(polygons, width, height, bounds, options) {
     const settings = {
-      split: false,
       close: true,
       ...options,
     };
     const pathParts = [];
-    const splitDistance = Math.max(width * 0.55, 360);
     const minPointDistance = pointDistanceForZoom(state.view.zoom);
     for (const polygon of polygons) {
       if (!bboxIntersects(polygon.bbox, bounds)) continue;
       for (const ring of polygon.rings) {
         let open = false;
-        let previous = null;
         let lastWritten = null;
         for (let index = 0; index < ring.length; index += 1) {
           const coordinate = ring[index];
@@ -870,21 +867,17 @@
             Math.abs(point.y - lastWritten.y) < minPointDistance;
           if (shouldSkip) continue;
 
-          const shouldSplit =
-            previous &&
-            (Math.abs(point.x - previous.x) > splitDistance || Math.abs(point.y - previous.y) > height * 0.9);
-
-          if (!previous || shouldSplit) {
-            if (shouldSplit && open && settings.close) pathParts.push("Z");
+          // These regional rings are continuous geographic paths. Screen-space
+          // distances grow with zoom and must never break their topology.
+          if (!open) {
             pathParts.push(`M${point.x.toFixed(1)},${point.y.toFixed(1)}`);
             open = true;
           } else {
             pathParts.push(`L${point.x.toFixed(1)},${point.y.toFixed(1)}`);
           }
-          previous = point;
           lastWritten = point;
         }
-        if (open && settings.close && !settings.split) pathParts.push("Z");
+        if (open && settings.close) pathParts.push("Z");
       }
     }
     return pathParts.join("");

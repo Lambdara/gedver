@@ -316,3 +316,26 @@ node('animationPlay').dispatch('click');
 node('filterOther').dispatch('change');
 assert.equal(frames.size, 0, 'filter changes cancel playback');
 console.log('ok - proband number, hospitalization translation, animation playback, pause, scrub, restart and filters');
+
+// A polygon enclosing the viewport must stay filled when its edges grow
+// longer than the screen. Its lake/hole and border must stay connected too.
+const mapBounds = { minLat: 48, maxLat: 55, minLng: 4, maxLng: 14 };
+const country = { bbox: mapBounds, rings: [
+  [[4, 48], [14, 48], [14, 55], [4, 55], [4, 48]],
+  [[8, 51], [9, 51], [9, 52], [8, 52], [8, 51]],
+] };
+context.window.GedverMapData = { regions: [{ bbox: mapBounds, levels: [{ minZoom: 0, countries: [country], water: [], provinces: [country] }], labels: [] }] };
+vm.runInNewContext(fs.readFileSync(require.resolve('../src/app.js'), 'utf8'), context);
+const mapPath = (name) => node('offlineLayer').innerHTML.match(new RegExp(`class="${name}" d="([^"]+)"`))?.[1];
+for (let zoom = 0; zoom < 16; zoom++) {
+  const land = mapPath('map-detail-land');
+  assert.ok(land, 'land enclosing the viewport remains present');
+  assert.equal((land.match(/M/g) || []).length, 2, 'one continuous subpath per outer ring and hole');
+  assert.equal((land.match(/L/g) || []).length, 8, 'all edges remain connected at every zoom');
+  assert.equal((land.match(/Z/g) || []).length, 2, 'both fill rings close normally');
+  const border = mapPath('map-detail-border');
+  assert.equal((border.match(/L/g) || []).length, 8, 'long border segments remain connected');
+  assert.doesNotMatch(land, /NaN|Infinity/);
+  node('zoomIn').dispatch('click');
+}
+console.log('ok - high zoom preserves land, holes and long border segments through maximum zoom');
