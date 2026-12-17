@@ -14,3 +14,9 @@ Natural Earth map data is public domain. See:
 
 - https://www.naturalearthdata.com/about/terms-of-use/
 - https://github.com/topojson/world-atlas
+
+The generator applies a small approximate cartographic correction near Bad Nieuweschans
+(53.18056 N, 7.20722 E), where the coarse Natural Earth border otherwise places the
+village in Germany. The same outline is used for Netherlands, Germany and Groningen
+at every detail level. This is a display correction, not a surveyed boundary.
+Village coordinates: https://en.wikipedia.org/wiki/Bad_Nieuweschans

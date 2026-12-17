@@ -228,10 +228,40 @@ function ensureSource(path, url) {
 function buildLevelCountries(countries, minPointDelta) {
   return countries
     .map((country) => {
-      const rings = country.rings.map((ring) => simplifyRing(ring, minPointDelta)).filter((ring) => ring.length >= 4);
+      const rings = country.rings.map((ring) => {
+        const simplified = simplifyRing(ring, minPointDelta);
+        return ["Netherlands", "Germany", "Groningen"].includes(country.name)
+          ? correctNieuweschansBorder(simplified) : simplified;
+      }).filter((ring) => ring.length >= 4);
       return { name: country.name, rings, bbox: bboxForRings(rings) };
     })
     .filter((country) => Number.isFinite(country.bbox.minLng));
+}
+
+// Local cartographic correction to the coarse Natural Earth border. Use the
+// same approximate outline for both countries and Groningen at every level.
+// Bad Nieuweschans (7.20722 E, 53.18056 N) must fall west of the border.
+function correctNieuweschansBorder(ring) {
+  const outline = [[7.183, 53.16], [7.205, 53.173], [7.224, 53.181], [7.212, 53.192], [7.1983, 53.21]];
+  const inLongitudeRange = ([lng]) => lng >= 7.16 && lng <= 7.24;
+  const corrected = ([lng, lat]) => {
+    if (!inLongitudeRange([lng]) || lat < 53.16 || lat > 53.21) return [lng, lat];
+    const upper = outline.findIndex((point) => point[1] >= lat);
+    if (upper === 0) return [...outline[0]];
+    const [a, b] = [outline[upper - 1], outline[upper]];
+    return [round(a[0] + (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1])), lat];
+  };
+  const result = [];
+  for (let index = 0; index < ring.length; index++) {
+    const point = ring[index];
+    result.push(corrected(point));
+    const next = ring[index + 1];
+    if (!next || !inLongitudeRange(point) || !inLongitudeRange(next)) continue;
+    const anchors = outline.filter((anchor) => anchor[1] > Math.min(point[1], next[1]) && anchor[1] < Math.max(point[1], next[1]));
+    if (next[1] < point[1]) anchors.reverse();
+    result.push(...anchors.map((anchor) => [...anchor]));
+  }
+  return result;
 }
 
 function decodeTopoArcs(topology) {
