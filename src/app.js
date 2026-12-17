@@ -19,6 +19,13 @@
     "Only proband ancestry": "Alleen voorouders van de proband",
     "Events": "Feiten",
     "Hospitalization": "Ziekenhuisopname",
+    "Time animation": "Tijdsanimatie",
+    "Play": "Afspelen",
+    "Pause": "Pauzeren",
+    "Stop": "Stoppen",
+    "Animation year": "Animatiejaar",
+    "Dated, mapped ancestor facts only; movement between facts is interpolated.": "Alleen gedateerde feiten van voorouders met coördinaten; beweging tussen feiten is geïnterpoleerd.",
+    "No dated, mapped ancestor facts.": "Geen gedateerde feiten van voorouders met coördinaten.",
     "Gray: not in ancestry.": "Grijs: geen voorouder.",
     "Birth": "Geboorte",
     "Marriage": "Huwelijk",
@@ -198,10 +205,16 @@
     placeListMode: "unmapped",
     view: { ...DEFAULT_VIEW },
     dragging: null,
+    animation: { tracks: [], min: 0, max: 0, time: null, frame: null, lastFrame: null },
     basemap: buildMapData(MapData),
   };
 
   const el = {
+    animationPlay: byId("animationPlay"),
+    animationStop: byId("animationStop"),
+    animationTime: byId("animationTime"),
+    animationYear: byId("animationYear"),
+    animationLayer: byId("animationLayer"),
     languageSelect: byId("languageSelect"),
     statusLine: byId("statusLine"),
     gedcomFile: byId("gedcomFile"),
@@ -301,6 +314,13 @@
     el.mapViewport.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("resize", debounce(() => renderMap(), 100));
 
+    el.animationPlay.addEventListener("click", toggleAnimation);
+    el.animationStop.addEventListener("click", () => { stopAnimation(); renderMap(); });
+    el.animationTime.addEventListener("input", () => {
+      pauseAnimation();
+      state.animation.time = Number(el.animationTime.value);
+      renderAnimation();
+    });
     renderAll();
   }
 
@@ -415,6 +435,7 @@
   }
 
   function recalculate(shouldFit) {
+    stopAnimation();
     if (!state.data) {
       state.visibleEvents = [];
       state.groups = [];
@@ -445,6 +466,10 @@
       state.selectedPlace = replacement ? replacement.places[0] : "";
     }
 
+    state.animation.tracks = Core.ancestorTracks(state.groups, state.ancestry);
+    const stops = state.animation.tracks.flatMap((track) => track.stops);
+    state.animation.min = stops.length ? Math.min(...stops.map((stop) => stop.time)) : 0;
+    state.animation.max = stops.length ? Math.max(...stops.map((stop) => stop.time)) : 0;
     renderAll();
     if (shouldFit) fitToMarkers();
   }
@@ -759,6 +784,7 @@
 
     drawOfflineLayer(width, height);
     renderMarkers(width, height);
+    renderAnimation();
   }
 
   function drawOfflineLayer(width, height) {
@@ -986,6 +1012,76 @@
         }
       });
       el.markerLayer.append(marker);
+    }
+  }
+
+  function pauseAnimation() {
+    if (state.animation.frame != null) window.cancelAnimationFrame(state.animation.frame);
+    state.animation.frame = null;
+    state.animation.lastFrame = null;
+  }
+
+  function stopAnimation() {
+    pauseAnimation();
+    state.animation.time = null;
+  }
+
+  function toggleAnimation() {
+    const animation = state.animation;
+    if (animation.frame != null) {
+      pauseAnimation();
+      renderAnimation();
+      return;
+    }
+    if (!animation.tracks.length) return;
+    if (animation.time == null || animation.time >= animation.max) animation.time = animation.min;
+    const tick = (timestamp) => {
+      if (animation.lastFrame != null) {
+        animation.time = Math.min(animation.max, animation.time + (timestamp - animation.lastFrame) / 30000 * (animation.max - animation.min));
+      }
+      animation.lastFrame = timestamp;
+      if (animation.time < animation.max) animation.frame = window.requestAnimationFrame(tick);
+      else pauseAnimation();
+      renderAnimation();
+    };
+    animation.frame = window.requestAnimationFrame(tick);
+    renderAnimation();
+  }
+
+  function renderAnimation() {
+    const animation = state.animation;
+    const active = animation.time != null;
+    el.animationPlay.disabled = !animation.tracks.length;
+    el.animationStop.disabled = !active;
+    el.animationTime.disabled = !animation.tracks.length;
+    el.animationPlay.textContent = t(animation.frame != null ? "Pause" : "Play");
+    el.animationTime.min = String(animation.min);
+    el.animationTime.max = String(animation.max);
+    el.animationTime.value = String(animation.time ?? animation.min);
+    el.animationYear.textContent = animation.tracks.length
+      ? String(Math.floor(((animation.time ?? animation.min) - 32) / 372))
+      : t("No dated, mapped ancestor facts.");
+    el.markerLayer.style.opacity = active ? "0.2" : "1";
+    el.animationLayer.innerHTML = "";
+    if (!active) return;
+    const { width, height } = el.mapViewport.getBoundingClientRect();
+    el.animationLayer.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const context = Core.colorContext(state.visibleEvents, state.singleColor);
+    for (const track of animation.tracks) {
+      const position = Core.trackPosition(track.stops, animation.time);
+      if (!position) continue;
+      const point = latLngToScreen(position.lat, position.lng, width, height);
+      const marker = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      marker.setAttribute("transform", `translate(${point.x} ${point.y})`);
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("r", "7");
+      circle.setAttribute("fill", Core.colorForGroup({ events: [position.event] }, state.colorMode, context));
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", "11");
+      label.setAttribute("y", "4");
+      label.textContent = state.data.individuals.get(track.id)?.name.display || track.id;
+      marker.append(circle, label);
+      el.animationLayer.append(marker);
     }
   }
 

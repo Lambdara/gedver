@@ -769,6 +769,37 @@
     };
   }
 
+  // Tracks contain only dated, mapped facts for the selected proband's ancestry.
+  function ancestorTracks(groups, ancestry) {
+    const tracks = new Map();
+    for (const group of groups) {
+      if (!group.coordinates) continue;
+      for (const event of group.events) {
+        if (!Number.isFinite(event.date?.comparable)) continue;
+        for (const id of event.people || []) {
+          if (!ancestry.has(id)) continue;
+          if (!tracks.has(id)) tracks.set(id, []);
+          tracks.get(id).push({ time: event.date.comparable, coordinates: group.coordinates, event });
+        }
+      }
+    }
+    return Array.from(tracks, ([id, stops]) => ({ id, stops: stops.sort((a, b) => a.time - b.time) }));
+  }
+
+  function trackPosition(stops, time) {
+    if (!stops.length || time < stops[0].time || time > stops[stops.length - 1].time) return null;
+    let index = 0;
+    while (index + 1 < stops.length && stops[index + 1].time <= time) index++;
+    const from = stops[index];
+    const to = stops[index + 1] || from;
+    const fraction = to.time === from.time ? 0 : (time - from.time) / (to.time - from.time);
+    return {
+      lat: from.coordinates.lat + (to.coordinates.lat - from.coordinates.lat) * fraction,
+      lng: from.coordinates.lng + (to.coordinates.lng - from.coordinates.lng) * fraction,
+      event: from.event,
+    };
+  }
+
   function normalizeBetween(value, min, max) {
     if (value == null || !Number.isFinite(value)) return 0.5;
     if (min == null || max == null || min === max) return 0.5;
@@ -832,6 +863,8 @@
     eventAtLocation,
     peopleAtLocation,
     groupRepresentativeEvent,
+    ancestorTracks,
+    trackPosition,
     colorContext,
     colorForGroup,
     colorValueForGroup,

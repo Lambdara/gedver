@@ -297,3 +297,24 @@ run("separates unscored ancestry and reverses generation colors", () => {
     assert.equal(Core.colorForGroup({ events: [{ lineageX: null, lineageDepth: null }] }, mode, context), "#6b7280");
   }
 });
+
+run("animates only mapped dated ancestors and interpolates between their facts", () => {
+  const event = (time, people) => ({ date: { comparable: time }, people });
+  const groups = [
+    { coordinates: { lat: 50, lng: 4 }, events: [event(100, ["A", "B"]), event(null, ["A"])] },
+    { coordinates: { lat: 54, lng: 6 }, events: [event(200, ["A"])] },
+    { coordinates: null, events: [event(150, ["A"])] },
+  ];
+  const tracks = Core.ancestorTracks(groups, new Map([["A", {}]]));
+  assert.equal(tracks.length, 1);
+  assert.equal(tracks[0].id, "A");
+  assert.equal(tracks[0].stops.length, 2);
+  assert.equal(Core.trackPosition(tracks[0].stops, 99), null);
+  assert.equal(Core.trackPosition(tracks[0].stops, 201), null);
+  const halfway = Core.trackPosition(tracks[0].stops, 150);
+  assert.equal(halfway.lat, 52);
+  assert.equal(halfway.lng, 5);
+  assert.equal(Core.trackPosition(tracks[0].stops, 200).lat, 54);
+  const sameDate = [...tracks[0].stops, { ...tracks[0].stops[1], coordinates: { lat: 55, lng: 7 } }];
+  assert.equal(Core.trackPosition(sameDate, 200).lat, 55);
+});

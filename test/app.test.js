@@ -261,3 +261,58 @@ for (const saved of [undefined, 'invalid']) {
   assert.equal(colorInputs.find((radio) => radio.checked).value, 'single');
 }
 console.log('ok - persisted color modes, matching selection and legend, and safe defaults');
+
+// Exercise playback with a deterministic animation clock.
+let nextFrame = 0;
+const frames = new Map();
+context.window.requestAnimationFrame = (callback) => { frames.set(++nextFrame, callback); return nextFrame; };
+context.window.cancelAnimationFrame = (id) => frames.delete(id);
+const advance = (time) => {
+  const [id, callback] = frames.entries().next().value;
+  frames.delete(id);
+  callback(time);
+};
+node('gedcomFile').files = [{ name: 'animation.ged', text: `0 @I1@ INDI
+1 NAME Moving /Ancestor/
+1 BIRT
+2 DATE 1800
+2 PLAC Tolbert
+1 EVEN
+2 TYPE Hospitalization
+2 DATE 1850
+2 PLAC Amsterdam
+1 DEAT
+2 DATE 1900
+2 PLAC Amsterdam` }];
+node('gedcomFile').dispatch('change');
+assert.equal(node('probandSelect').children[0].textContent, 'Moving ANCESTOR (1)');
+assert.equal(node('probandSelect').children[0].value, 'INDI:I1');
+node('languageSelect').value = 'nl';
+node('languageSelect').dispatch('change');
+marker('Amsterdam').dispatch('click');
+assert.match(node('eventList').children[0].children[3].textContent, /Ziekenhuisopname/);
+node('animationPlay').dispatch('click');
+assert.equal(node('animationPlay').textContent, 'Pauzeren');
+assert.equal(node('animationLayer').children.length, 1);
+const initialPosition = node('animationLayer').children[0].attributes.transform;
+advance(0);
+advance(7500);
+assert.notEqual(node('animationLayer').children[0].attributes.transform, initialPosition);
+node('animationPlay').dispatch('click');
+assert.equal(frames.size, 0, 'pausing cancels the animation frame');
+node('animationTime').value = node('animationTime').max;
+node('animationTime').dispatch('input');
+assert.equal(node('animationYear').textContent, '1900');
+node('animationPlay').dispatch('click');
+assert.equal(node('animationYear').textContent, '1800', 'play restarts after the last date');
+advance(0);
+advance(30000);
+assert.equal(frames.size, 0, 'playback ends at the final fact');
+assert.equal(node('animationYear').textContent, '1900');
+node('animationStop').dispatch('click');
+assert.equal(node('animationLayer').children.length, 0);
+assert.equal(node('markerLayer').style.opacity, '1');
+node('animationPlay').dispatch('click');
+node('filterOther').dispatch('change');
+assert.equal(frames.size, 0, 'filter changes cancel playback');
+console.log('ok - proband number, hospitalization translation, animation playback, pause, scrub, restart and filters');

@@ -98,6 +98,18 @@ __STYLE__
         </section>
 
         <section class="panel-section">
+          <h2 data-i18n="Time animation">Time animation</h2>
+          <div class="button-row">
+            <button id="animationPlay" type="button" disabled data-i18n="Play">Play</button>
+            <button id="animationStop" type="button" disabled data-i18n="Stop">Stop</button>
+          </div>
+          <label for="animationTime" data-i18n="Animation year">Animation year</label>
+          <input id="animationTime" type="range" min="0" max="0" step="1" disabled />
+          <output id="animationYear" for="animationTime"></output>
+          <p class="subtle" data-i18n="Dated, mapped ancestor facts only; movement between facts is interpolated.">Dated, mapped ancestor facts only; movement between facts is interpolated.</p>
+        </section>
+
+        <section class="panel-section">
           <h2 data-i18n="Summary">Summary</h2>
           <div class="summary-grid">
             <div class="metric"><span class="subtle" data-i18n="People">People</span><strong id="peopleCount">0</strong></div>
@@ -129,6 +141,7 @@ __STYLE__
         <div id="mapViewport" class="map-viewport" tabindex="0">
           <svg id="offlineLayer" class="offline-layer" aria-hidden="true"></svg>
           <svg id="markerLayer" class="marker-layer" aria-label="Location markers" data-i18n-aria-label="Location markers"></svg>
+          <svg id="animationLayer" class="animation-layer" aria-hidden="true"></svg>
           <div id="mapEmpty" class="map-empty" data-i18n="No mapped events">No mapped events</div>
           <div class="map-attribution" data-i18n="Made with Natural Earth">Made with Natural Earth</div>
         </div>
