@@ -844,43 +844,106 @@
     }
   }
 
+  // Cache Mercator coordinates while panning at the same zoom level.
+  const projectedRingCache = { zoom: null, rings: new WeakMap() };
+
   function pathForPolygons(polygons, width, height, bounds, options) {
-    const settings = {
-      close: true,
-      ...options,
-    };
+    if (projectedRingCache.zoom !== state.view.zoom) {
+      projectedRingCache.zoom = state.view.zoom;
+      projectedRingCache.rings = new WeakMap();
+    }
+    const center = project(state.view.centerLat, state.view.centerLng, state.view.zoom);
+    const world = TILE_SIZE * Math.pow(2, state.view.zoom);
+    // Keep artificial fill edges outside the viewport, including their strokes.
+    const clip = { minX: -64, minY: -64, maxX: width + 64, maxY: height + 64 };
     const pathParts = [];
     const minPointDistance = pointDistanceForZoom(state.view.zoom);
+    const write = (point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`;
     for (const polygon of polygons) {
       if (!bboxIntersects(polygon.bbox, bounds)) continue;
       for (const ring of polygon.rings) {
-        let open = false;
-        let lastWritten = null;
-        for (let index = 0; index < ring.length; index += 1) {
-          const coordinate = ring[index];
-          const point = latLngToScreen(coordinate[1], coordinate[0], width, height);
-          const isLast = index === ring.length - 1;
-          const shouldSkip =
-            !isLast &&
-            lastWritten &&
-            Math.abs(point.x - lastWritten.x) < minPointDistance &&
-            Math.abs(point.y - lastWritten.y) < minPointDistance;
-          if (shouldSkip) continue;
-
-          // These regional rings are continuous geographic paths. Screen-space
-          // distances grow with zoom and must never break their topology.
-          if (!open) {
-            pathParts.push(`M${point.x.toFixed(1)},${point.y.toFixed(1)}`);
-            open = true;
-          } else {
-            pathParts.push(`L${point.x.toFixed(1)},${point.y.toFixed(1)}`);
-          }
-          lastWritten = point;
+        let projected = projectedRingCache.rings.get(ring);
+        if (!projected) {
+          projected = ring.map(([lng, lat]) => project(lat, lng, state.view.zoom));
+          projectedRingCache.rings.set(ring, projected);
         }
-        if (open && settings.close) pathParts.push("Z");
+        const points = [];
+        for (let index = 0; index < projected.length; index++) {
+          const point = projected[index];
+          let dx = point.x - center.x;
+          if (dx > world / 2) dx -= world;
+          if (dx < -world / 2) dx += world;
+          const screen = { x: width / 2 + dx, y: height / 2 + point.y - center.y };
+          const last = points[points.length - 1];
+          if (index < projected.length - 1 && last &&
+              Math.abs(screen.x - last.x) < minPointDistance && Math.abs(screen.y - last.y) < minPointDistance) continue;
+          points.push(screen);
+        }
+        if (options.close) {
+          const clipped = clipMapRing(points, clip);
+          if (clipped.length >= 3) pathParts.push(`M${clipped.map(write).join("L")}Z`);
+        } else {
+          // Clip original border segments separately: polygon clipping introduces
+          // viewport edges that must never appear as country/province borders.
+          let previousEnd = "";
+          for (let index = 1; index < points.length; index++) {
+            const segment = clipMapSegment(points[index - 1], points[index], clip);
+            if (!segment) { previousEnd = ""; continue; }
+            const [a, b] = segment.map(write);
+            pathParts.push(`${a === previousEnd ? "" : `M${a}`}L${b}`);
+            previousEnd = b;
+          }
+        }
       }
     }
     return pathParts.join("");
+  }
+
+  function clipMapRing(points, bounds) {
+    // Sutherland–Hodgman clipping preserves closed fills and their holes.
+    for (const [axis, edge, direction] of [
+      ["x", bounds.minX, 1], ["x", bounds.maxX, -1],
+      ["y", bounds.minY, 1], ["y", bounds.maxY, -1],
+    ]) {
+      const output = [];
+      if (!points.length) return output;
+      let previous = points[points.length - 1];
+      let previousInside = (previous[axis] - edge) * direction >= 0;
+      for (const point of points) {
+        const inside = (point[axis] - edge) * direction >= 0;
+        if (inside !== previousInside) {
+          const fraction = (edge - previous[axis]) / (point[axis] - previous[axis]);
+          output.push({
+            x: previous.x + (point.x - previous.x) * fraction,
+            y: previous.y + (point.y - previous.y) * fraction,
+          });
+        }
+        if (inside) output.push(point);
+        previous = point;
+        previousInside = inside;
+      }
+      points = output;
+    }
+    return points;
+  }
+
+  function clipMapSegment(a, b, bounds) {
+    // Liang–Barsky clipping also handles edges crossing the whole viewport.
+    let start = 0;
+    let end = 1;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    for (const [p, q] of [
+      [-dx, a.x - bounds.minX], [dx, bounds.maxX - a.x],
+      [-dy, a.y - bounds.minY], [dy, bounds.maxY - a.y],
+    ]) {
+      if (p === 0) { if (q < 0) return null; continue; }
+      const fraction = q / p;
+      if (p < 0) start = Math.max(start, fraction);
+      else end = Math.min(end, fraction);
+      if (start > end) return null;
+    }
+    return [{ x: a.x + start * dx, y: a.y + start * dy }, { x: a.x + end * dx, y: a.y + end * dy }];
   }
 
   function paddedScreenBounds(width, height) {

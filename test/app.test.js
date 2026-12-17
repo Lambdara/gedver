@@ -327,15 +327,44 @@ const country = { bbox: mapBounds, rings: [
 context.window.GedverMapData = { regions: [{ bbox: mapBounds, levels: [{ minZoom: 0, countries: [country], water: [], provinces: [country] }], labels: [] }] };
 vm.runInNewContext(fs.readFileSync(require.resolve('../src/app.js'), 'utf8'), context);
 const mapPath = (name) => node('offlineLayer').innerHTML.match(new RegExp(`class="${name}" d="([^"]+)"`))?.[1];
-for (let zoom = 0; zoom < 16; zoom++) {
+const pointInRing = (points, x, y) => {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i], [xj, yj] = points[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};
+const pathRings = (path) => [...path.matchAll(/M([^MZ]+)Z/g)].map(([, ring]) =>
+  [...ring.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(([, x, y]) => [Number(x), Number(y)]));
+const projected = ([lng, lat], zoom) => {
+  const world = 256 * 2 ** zoom;
+  const mercatorY = (lat) => (0.5 - Math.log((1 + Math.sin(lat * Math.PI / 180)) / (1 - Math.sin(lat * Math.PI / 180))) / (4 * Math.PI)) * world;
+  return [400 + (lng - 8.8) / 360 * world, 300 + mercatorY(lat) - mercatorY(51.45)];
+};
+for (let step = 0; step < 16; step++) {
+  const zoom = Math.min(19, 5.6 + step);
   const land = mapPath('map-detail-land');
   assert.ok(land, 'land enclosing the viewport remains present');
-  assert.equal((land.match(/M/g) || []).length, 2, 'one continuous subpath per outer ring and hole');
-  assert.equal((land.match(/L/g) || []).length, 8, 'all edges remain connected at every zoom');
-  assert.equal((land.match(/Z/g) || []).length, 2, 'both fill rings close normally');
-  const border = mapPath('map-detail-border');
-  assert.equal((border.match(/L/g) || []).length, 8, 'long border segments remain connected');
+  const rings = pathRings(land);
+  assert.equal(rings.length, 2, 'outer ring and hole stay closed');
+  for (const ring of rings) for (const [x, y] of ring) {
+    assert.ok(x >= -64.1 && x <= 864.1 && y >= -64.1 && y <= 664.1, 'SVG coordinates stay near the viewport at maximum zoom');
+  }
+  const original = country.rings.map((ring) => ring.map((point) => projected(point, zoom)));
+  for (const x of [25, 200, 400, 600, 775]) for (const y of [25, 150, 300, 450, 575]) {
+    const filled = (polygons) => polygons.reduce((inside, ring) => inside !== pointInRing(ring, x, y), false);
+    assert.equal(filled(rings), filled(original), 'clipping preserves visible land and holes');
+  }
+  if (zoom >= 12) assert.equal(mapPath('map-detail-border'), undefined, 'fully offscreen borders are omitted');
   assert.doesNotMatch(land, /NaN|Infinity/);
   node('zoomIn').dispatch('click');
 }
-console.log('ok - high zoom preserves land, holes and long border segments through maximum zoom');
+// A real border spanning the viewport must still be visible without artificial
+// edges along the viewport boundary.
+country.rings = [[[8.8, 48], [8.8, 55], [14, 55], [14, 48], [8.8, 48]]];
+vm.runInNewContext(fs.readFileSync(require.resolve('../src/app.js'), 'utf8'), context);
+for (let step = 0; step < 16; step++) node('zoomIn').dispatch('click');
+assert.equal(mapPath('map-detail-border'), 'M400.0,664.0L400.0,-64.0');
+assert.ok(mapPath('map-province-border'), 'visible dashed province border is retained');
+console.log('ok - high zoom clips offscreen geometry, preserves land and holes, and retains visible borders');
