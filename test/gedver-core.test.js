@@ -287,3 +287,13 @@ run("shows Siewerd's recorded baptism without empty birth and death placeholders
   assert.ok(person.events.some((event) => event.type === "baptism" && event.dateLabel === "1900"));
   assert.ok(person.events.every((event) => event.type !== "birth" && event.type !== "death"));
 });
+
+run("separates unscored ancestry and reverses generation colors", () => {
+  const events = [{ lineageDepth: 0 }, { lineageDepth: 8 }];
+  const context = Core.colorContext(events);
+  assert.equal(Core.colorForGroup({ events: [events[0]] }, "lineageDepth", context), "#dc2626");
+  assert.equal(Core.colorForGroup({ events: [events[1]] }, "lineageDepth", context), "#2563eb");
+  for (const mode of ["lineageX", "lineageDepth"]) {
+    assert.equal(Core.colorForGroup({ events: [{ lineageX: null, lineageDepth: null }] }, mode, context), "#6b7280");
+  }
+});

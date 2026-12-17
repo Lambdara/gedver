@@ -711,7 +711,8 @@
   function colorForGroup(group, mode, context) {
     if (mode === "single") return context.singleColor || "#d11f1f";
     const value = colorValueForGroup(group, mode);
-    if (value == null) return interpolatePalette(context.palette, 0.5);
+    if (value == null) return mode === "lineageX" || mode === "lineageDepth"
+      ? "#6b7280" : interpolatePalette(context.palette, 0.5);
 
     if (mode === "time") {
       return interpolatePalette(context.palette, normalizeBetween(value, context.minDate, context.maxDate));
@@ -722,7 +723,7 @@
     }
 
     if (mode === "lineageDepth") {
-      return interpolatePalette(context.palette, normalizeBetween(value, context.minDepth, context.maxDepth));
+      return interpolatePalette(context.palette, 1 - normalizeBetween(value, context.minDepth, context.maxDepth));
     }
 
     return context.singleColor || "#d11f1f";

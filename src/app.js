@@ -18,6 +18,8 @@
     "Load a GEDCOM": "Laad een GEDCOM",
     "Only proband ancestry": "Alleen voorouders van de proband",
     "Events": "Feiten",
+    "Hospitalization": "Ziekenhuisopname",
+    "Gray: not in ancestry.": "Grijs: geen voorouder.",
     "Birth": "Geboorte",
     "Marriage": "Huwelijk",
     "Death": "Overlijden",
@@ -357,7 +359,7 @@
     });
 
     for (const person of people) {
-      el.probandSelect.append(new Option(`${person.name.display === "(unnamed)" ? t("(unnamed)") : person.name.display} (${person.id})`, individualProbandValue(person.id)));
+      el.probandSelect.append(new Option(`${person.name.display === "(unnamed)" ? t("(unnamed)") : person.name.display} (${person.id.replace(/^I(?=\d)/, "")})`, individualProbandValue(person.id)));
     }
 
     const normalizedSelection = normalizeProbandSelection(state.probandId);
@@ -522,11 +524,11 @@
     const info = colorLegendInfo(state.colorMode, context);
     el.colorLegend.classList.remove("hidden");
     el.colorLegendTitle.textContent = info.title;
-    el.colorLegendRamp.style.background = `linear-gradient(90deg, ${context.palette.join(", ")})`;
+    el.colorLegendRamp.style.background = `linear-gradient(90deg, ${(state.colorMode === "lineageDepth" ? [...context.palette].reverse() : context.palette).join(", ")})`;
     el.colorLegendRamp.classList.toggle("is-muted", !info.usable);
     el.colorLegendMin.textContent = info.minLabel;
     el.colorLegendMax.textContent = info.maxLabel;
-    el.colorLegendNote.textContent = info.note;
+    el.colorLegendNote.textContent = info.note + (state.colorMode.startsWith("lineage") ? ` ${t("Gray: not in ancestry.")}` : "");
   }
 
   function colorLegendInfo(mode, context) {
