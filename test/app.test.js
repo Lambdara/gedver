@@ -20,6 +20,7 @@ class Element {
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(type, handler) { this.listeners[type] = handler; }
   dispatch(type, extra = {}) { this.listeners[type]?.({ target: this, preventDefault() {}, ...extra }); }
+  getComputedTextLength() { return this.textContent.length * 7; }
   getBoundingClientRect() { return { width: 800, height: 600 }; }
 }
 const nodes = new Map();
@@ -240,12 +241,26 @@ assert.equal(generationRow(0).children[3].textContent, 'Residence · 1820 to 183
 assert.equal(generationRow(6).children[1].textContent, 'Relation to proband: paternal great-great-great-great-grandfather');
 console.log('ok - compact Dutch ancestry and uncertain dates versus periods in both languages');
 
+node('animationTime').value = node('animationTime').min;
+node('animationTime').dispatch('input');
+const captions = node('animationLayer').children.map((marker) => marker.children[1]);
+assert.equal(captions.length, 15);
+assert.equal(new Set(captions.map((caption) => caption.attributes.transform)).size, 15);
+node('animationStop').dispatch('click');
+
 // Restored radio controls and the rendered color mode must agree after reload.
+let timeRamp;
 for (const [mode, title] of [['time', 'Event time'], ['lineageX', 'Lineage position'], ['lineageDepth', 'Generation depth']]) {
   const input = colorInputs.find((input) => input.value === mode);
   colorInputs.forEach((radio) => { radio.checked = radio === input; });
   input.dispatch('change');
   assert.equal(stored['gedver.colorMode.v1'], mode);
+  if (mode === 'time') timeRamp = node('colorLegendRamp').style.background;
+  if (mode === 'lineageDepth') {
+    assert.equal(node('colorLegendMin').textContent, 'Generation 14');
+    assert.equal(node('colorLegendMax').textContent, 'Generation 0 (proband)');
+    assert.equal(node('colorLegendRamp').style.background, timeRamp);
+  }
   // Simulate the browser restoring a conflicting radio selection.
   colorInputs.forEach((radio) => { radio.checked = radio.value === 'single'; });
   vm.runInNewContext(fs.readFileSync(require.resolve('../src/app.js'), 'utf8'), context);
@@ -294,6 +309,7 @@ assert.match(node('eventList').children[0].children[3].textContent, /Ziekenhuiso
 node('animationPlay').dispatch('click');
 assert.equal(node('animationPlay').textContent, 'Pauzeren');
 assert.equal(node('animationLayer').children.length, 1);
+assert.equal(node('animationLayer').children[0].children[1].children[0].textContent, '* Moving ANCESTOR');
 const initialPosition = node('animationLayer').children[0].attributes.transform;
 advance(0);
 advance(7500);
@@ -302,6 +318,7 @@ node('animationPlay').dispatch('click');
 assert.equal(frames.size, 0, 'pausing cancels the animation frame');
 node('animationTime').value = node('animationTime').max;
 node('animationTime').dispatch('input');
+assert.equal(node('animationLayer').children[0].children[1].children[0].textContent, '† Moving ANCESTOR');
 assert.equal(node('animationYear').textContent, '1900');
 node('animationPlay').dispatch('click');
 assert.equal(node('animationYear').textContent, '1800', 'play restarts after the last date');
@@ -316,6 +333,20 @@ node('animationPlay').dispatch('click');
 node('filterOther').dispatch('change');
 assert.equal(frames.size, 0, 'filter changes cancel playback');
 console.log('ok - proband number, hospitalization translation, animation playback, pause, scrub, restart and filters');
+
+node('gedcomFile').files = [{ name: 'marriage.ged', text: `0 @I1@ INDI
+1 NAME First /Partner/
+1 FAMS @F1@
+0 @F1@ FAM
+1 HUSB @I1@
+1 MARR
+2 DATE 1850
+2 PLAC Amsterdam` }];
+node('gedcomFile').dispatch('change');
+node('animationPlay').dispatch('click');
+const wedding = node('animationLayer').children[0].children[1];
+assert.deepEqual(wedding.children.slice(0, 2).map((ring) => ring.attributes.cx), [5, 11]);
+node('animationStop').dispatch('click');
 
 // A polygon enclosing the viewport must stay filled when its edges grow
 // longer than the screen. Its lake/hole and border must stay connected too.

@@ -549,7 +549,7 @@
     const info = colorLegendInfo(state.colorMode, context);
     el.colorLegend.classList.remove("hidden");
     el.colorLegendTitle.textContent = info.title;
-    el.colorLegendRamp.style.background = `linear-gradient(90deg, ${(state.colorMode === "lineageDepth" ? [...context.palette].reverse() : context.palette).join(", ")})`;
+    el.colorLegendRamp.style.background = `linear-gradient(90deg, ${context.palette.join(", ")})`;
     el.colorLegendRamp.classList.toggle("is-muted", !info.usable);
     el.colorLegendMin.textContent = info.minLabel;
     el.colorLegendMax.textContent = info.maxLabel;
@@ -590,8 +590,8 @@
     const same = context.lineageDepthCount > 0 && context.minDepth === context.maxDepth;
     return {
       title: t("Generation depth"),
-      minLabel: context.lineageDepthCount ? generationLabel(context.minDepth) : t("No generation"),
-      maxLabel: context.lineageDepthCount ? generationLabel(context.maxDepth) : t("No generation"),
+      minLabel: context.lineageDepthCount ? generationLabel(context.maxDepth) : t("No generation"),
+      maxLabel: context.lineageDepthCount ? generationLabel(context.minDepth) : t("No generation"),
       usable: context.lineageDepthCount > 0,
       note: context.lineageDepthCount
         ? same
@@ -1082,6 +1082,8 @@
     state.animation.time = null;
   }
 
+  const PLAYBACK_MS = 30000;
+
   function toggleAnimation() {
     const animation = state.animation;
     if (animation.frame != null) {
@@ -1093,7 +1095,7 @@
     if (animation.time == null || animation.time >= animation.max) animation.time = animation.min;
     const tick = (timestamp) => {
       if (animation.lastFrame != null) {
-        animation.time = Math.min(animation.max, animation.time + (timestamp - animation.lastFrame) / 30000 * (animation.max - animation.min));
+        animation.time = Math.min(animation.max, animation.time + (timestamp - animation.lastFrame) / PLAYBACK_MS * (animation.max - animation.min));
       }
       animation.lastFrame = timestamp;
       if (animation.time < animation.max) animation.frame = window.requestAnimationFrame(tick);
@@ -1123,22 +1125,63 @@
     const { width, height } = el.mapViewport.getBoundingClientRect();
     el.animationLayer.setAttribute("viewBox", `0 0 ${width} ${height}`);
     const context = Core.colorContext(state.visibleEvents, state.singleColor);
+    const labels = [];
+    // Keep the final fact visible for 600 ms even when playback skips its exact date.
+    const linger = (animation.max - animation.min) * 600 / PLAYBACK_MS;
     for (const track of animation.tracks) {
-      const position = Core.trackPosition(track.stops, animation.time);
+      const end = track.stops[track.stops.length - 1].time;
+      if (animation.time > end + linger) continue;
+      const position = Core.trackPosition(track.stops, Math.min(end, animation.time));
       if (!position) continue;
       const point = latLngToScreen(position.lat, position.lng, width, height);
+      if (point.x < -7 || point.x > width + 7 || point.y < -7 || point.y > height + 7) continue;
       const marker = document.createElementNS("http://www.w3.org/2000/svg", "g");
       marker.setAttribute("transform", `translate(${point.x} ${point.y})`);
       const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       circle.setAttribute("r", "7");
       circle.setAttribute("fill", Core.colorForGroup({ events: [position.event] }, state.colorMode, context));
       const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      label.setAttribute("x", "11");
+      const name = state.data.individuals.get(track.id)?.name.display || track.id;
+      const type = position.event.type;
+      label.textContent = (type === "birth" ? "* " : type === "death" ? "† " : "") + name;
+      const caption = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      if (type === "marriage") {
+        for (const cx of [5, 11]) {
+          const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          ring.setAttribute("class", "wedding-ring");
+          ring.setAttribute("cx", cx);
+          ring.setAttribute("r", "4.5");
+          caption.append(ring);
+        }
+        label.setAttribute("x", "20");
+      }
       label.setAttribute("y", "4");
-      label.textContent = state.data.individuals.get(track.id)?.name.display || track.id;
-      marker.append(circle, label);
+      caption.append(label);
+      marker.append(circle, caption);
       el.animationLayer.append(marker);
+      labels.push({ point, caption, label, inset: type === "marriage" ? 20 : 0 });
     }
+
+    // Measure all names before moving captions to avoid repeated browser layouts.
+    const widths = labels.map(({ label, inset }) => inset + label.getComputedTextLength());
+    const placed = [];
+    labels.forEach(({ point, caption }, index) => {
+      const size = widths[index];
+      const sides = [point.x + 12, point.x - 12 - size].filter((x) => x >= 2 && x + size <= width - 2);
+      if (!sides.length) sides.push(Math.max(2, width - size - 2));
+      for (const x of sides) {
+        for (let step = 0; step <= height / 9 + 2; step++) {
+          const y = point.y + (step % 2 ? 1 : -1) * Math.ceil(step / 2) * 18;
+          if (y < 9 || y > height - 9) continue;
+          const box = { left: x - 2, right: x + size + 2, top: y - 8, bottom: y + 8 };
+          if (placed.some((other) => rectsOverlap(box, other))) continue;
+          placed.push(box);
+          caption.setAttribute("transform", `translate(${x - point.x} ${y - point.y})`);
+          return;
+        }
+      }
+      caption.setAttribute("visibility", "hidden");
+    });
   }
 
   function selectPlace(place) {
