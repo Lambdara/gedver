@@ -23,6 +23,7 @@
     "Play": "Afspelen",
     "Pause": "Pauzeren",
     "Stop": "Stoppen",
+    "Show names and facts": "Namen en feiten tonen",
     "Animation year": "Animatiejaar",
     "Dated, mapped ancestor facts only; movement between facts is interpolated.": "Alleen gedateerde feiten van voorouders met coördinaten; beweging tussen feiten is geïnterpoleerd.",
     "No dated, mapped ancestor facts.": "Geen gedateerde feiten van voorouders met coördinaten.",
@@ -213,6 +214,7 @@
     animationPlay: byId("animationPlay"),
     animationStop: byId("animationStop"),
     animationTime: byId("animationTime"),
+    animationNames: byId("animationNames"),
     animationYear: byId("animationYear"),
     animationLayer: byId("animationLayer"),
     languageSelect: byId("languageSelect"),
@@ -316,6 +318,7 @@
 
     el.animationPlay.addEventListener("click", toggleAnimation);
     el.animationStop.addEventListener("click", () => { stopAnimation(); renderMap(); });
+    el.animationNames.addEventListener("change", renderAnimation);
     el.animationTime.addEventListener("input", () => {
       pauseAnimation();
       state.animation.time = Number(el.animationTime.value);
@@ -1125,7 +1128,7 @@
     const { width, height } = el.mapViewport.getBoundingClientRect();
     el.animationLayer.setAttribute("viewBox", `0 0 ${width} ${height}`);
     const context = Core.colorContext(state.visibleEvents, state.singleColor);
-    const labels = [];
+    const groups = new Map();
     // Keep the final fact visible for 600 ms even when playback skips its exact date.
     const linger = (animation.max - animation.min) * 600 / PLAYBACK_MS;
     for (const track of animation.tracks) {
@@ -1140,6 +1143,9 @@
       const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       circle.setAttribute("r", "7");
       circle.setAttribute("fill", Core.colorForGroup({ events: [position.event] }, state.colorMode, context));
+      marker.append(circle);
+      el.animationLayer.append(marker);
+      if (!el.animationNames.checked) continue;
       const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
       const name = state.data.individuals.get(track.id)?.name.display || track.id;
       const type = position.event.type;
@@ -1157,31 +1163,60 @@
       }
       label.setAttribute("y", "4");
       caption.append(label);
-      marker.append(circle, caption);
-      el.animationLayer.append(marker);
-      labels.push({ point, caption, label, inset: type === "marriage" ? 20 : 0 });
+      marker.append(caption);
+      const key = `${point.x},${point.y}`;
+      if (!groups.has(key)) groups.set(key, { point, rows: [] });
+      groups.get(key).rows.push({ caption, label, inset: type === "marriage" ? 20 : 0 });
     }
 
-    // Measure all names before moving captions to avoid repeated browser layouts.
-    const widths = labels.map(({ label, inset }) => inset + label.getComputedTextLength());
-    const placed = [];
-    labels.forEach(({ point, caption }, index) => {
-      const size = widths[index];
-      const sides = [point.x + 12, point.x - 12 - size].filter((x) => x >= 2 && x + size <= width - 2);
-      if (!sides.length) sides.push(Math.max(2, width - size - 2));
-      for (const x of sides) {
-        for (let step = 0; step <= height / 9 + 2; step++) {
-          const y = point.y + (step % 2 ? 1 : -1) * Math.ceil(step / 2) * 18;
-          if (y < 9 || y > height - 9) continue;
-          const box = { left: x - 2, right: x + size + 2, top: y - 8, bottom: y + 8 };
-          if (placed.some((other) => rectsOverlap(box, other))) continue;
-          placed.push(box);
-          caption.setAttribute("transform", `translate(${x - point.x} ${y - point.y})`);
+    // Measure every block before changing the SVG layout.
+    const blocks = [...groups.values()];
+    for (const block of blocks) {
+      block.width = Math.max(...block.rows.map(({ label, inset }) => inset + label.getComputedTextLength()));
+    }
+    const occupied = blocks.map(({ point: { x, y } }) => ({
+      left: x - 8, right: x + 8, top: y - 8, bottom: y + 8,
+    }));
+    for (const { point, rows, width: size } of blocks) {
+      const placement = placeAnimationNames(point, rows.length, size, width, height, occupied);
+      if (placement) occupied.push(placement.box);
+      rows.forEach(({ caption }, index) => {
+        if (!placement || index >= placement.count) {
+          caption.setAttribute("visibility", "hidden");
           return;
         }
+        const { x, y } = placement;
+        caption.setAttribute("transform", `translate(${x - point.x} ${y + index * 18 - point.y})`);
+      });
+    }
+  }
+
+  function placeAnimationNames(point, count, size, width, height, occupied) {
+    // Keep the block beside its dot, even if only part of the list fits.
+    let best = null;
+    for (const x of [point.x + 12, point.x - 12 - size]) {
+      if (x < 2 || x + size > width - 2) continue;
+      const left = x - 2;
+      const right = x + size + 2;
+      const obstacles = occupied.filter((box) => box.right >= left && box.left <= right)
+        .sort((a, b) => a.top - b.top);
+      let top = 0;
+      for (const obstacle of [...obstacles, { top: height, bottom: height }]) {
+        const available = Math.min(count, Math.floor((obstacle.top - top) / 18));
+        if (available > 0) {
+          const half = available * 9;
+          const center = Math.max(top + half, Math.min(point.y, obstacle.top - half));
+          const distance = Math.abs(center - point.y);
+          if (distance <= half + 12 && (!best || available > best.count ||
+              (available === best.count && distance < best.distance))) {
+            best = { x, y: center - half + 9, count: available, distance,
+              box: { left, right, top: center - half, bottom: center + half } };
+          }
+        }
+        top = Math.max(top, obstacle.bottom);
       }
-      caption.setAttribute("visibility", "hidden");
-    });
+    }
+    return best;
   }
 
   function selectPlace(place) {

@@ -245,6 +245,11 @@ node('animationTime').value = node('animationTime').min;
 node('animationTime').dispatch('input');
 const captions = node('animationLayer').children.map((marker) => marker.children[1]);
 assert.equal(captions.length, 15);
+const offsets = captions.map((caption) => caption.attributes.transform.slice(10, -1).split(' ').map(Number));
+for (let i = 1; i < offsets.length; i++) {
+  assert.equal(offsets[i][0], offsets[0][0]);
+  assert.equal(offsets[i][1] - offsets[i - 1][1], 18);
+}
 assert.equal(new Set(captions.map((caption) => caption.attributes.transform)).size, 15);
 node('animationStop').dispatch('click');
 
@@ -309,6 +314,13 @@ assert.match(node('eventList').children[0].children[3].textContent, /Ziekenhuiso
 node('animationPlay').dispatch('click');
 assert.equal(node('animationPlay').textContent, 'Pauzeren');
 assert.equal(node('animationLayer').children.length, 1);
+assert.equal(node('animationLayer').children[0].children[1].children[0].textContent, '* Moving ANCESTOR');
+node('animationNames').checked = false;
+node('animationNames').dispatch('change');
+assert.equal(node('animationLayer').children[0].children.length, 1);
+assert.equal(frames.size, 1);
+node('animationNames').checked = true;
+node('animationNames').dispatch('change');
 assert.equal(node('animationLayer').children[0].children[1].children[0].textContent, '* Moving ANCESTOR');
 const initialPosition = node('animationLayer').children[0].attributes.transform;
 advance(0);
